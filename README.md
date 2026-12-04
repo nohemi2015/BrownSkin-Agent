@@ -1,109 +1,138 @@
-# BrownSkin-Agent (BSA) — fase 1
+# BrownSkin-Agent (BSA)
 
-Sistema agéntico de apoyo para lesiones cutáneas, enfocado en piel morena y oscura. Es un prototipo de investigación del doctorado en Ciencias y Tecnologías Biomédicas del INAOE. **No es un dispositivo médico ni sirve para diagnosticar.**
+Code for the article *"BrownSkin-Agent: a skin-tone-aware agentic system for skin lesion diagnosis support with external validation across six datasets"* (submitted to *Computer Methods and Programs in Biomedicine*).
 
-La fase 1 construye y pone a prueba las piezas que no usan lenguaje:
+BSA is an agentic system for skin-lesion triage designed around brown and dark skin. A frozen dermatology foundation model encodes a clinical photograph; a classifier and the retrieval of biopsy-confirmed cases (including cases of the patient's skin tone) are combined by a deterministic rule that decides whether to **refer** the lesion. A local vision–language model only describes the lesion and writes a report, whose claims are verified one by one against the evidence trace.
 
-- un clasificador sobre DINOv2 congelado;
-- umbrales por tono de piel;
-- un agente de Evidencia que busca casos parecidos del mismo tono;
-- un verificador con abstención.
+> **Research prototype. Not a medical device. It must not be used to diagnose or to make clinical decisions.**
 
-Se entrena con MILK10k y se valida sin reajustes en cuatro conjuntos externos: DDI, DDI-2, PAD-UFES-20 y Fitzpatrick17k.
+---
 
-## Estructura
+## Pipeline
 
 ```
-proyecto_agentes/
-├── codigo/                    los 12 scripts (ver tabla abajo)
-├── splits/                    partición fija de MILK10k por lesión (70/15/15, semilla 42)
-├── features/                  características DINOv2 (.npz); no se suben a GitHub
-├── resultados/                una carpeta por paso: 01_baseline … 11_fitz
-├── datos/                     conjuntos de imágenes; no se suben (cada uno tiene su licencia)
-├── rutas.bat                  rutas a los datos; es lo único que hay que editar
-├── extraer_features.bat       imágenes → features (lento, conviene GPU)
-├── reproducir_resultados.bat  features → todos los resultados (minutos, sin GPU)
-├── organizar.py               acomoda archivos sueltos en esta estructura
-├── requirements.txt
-└── README.md
+photo ──► frozen encoder (PanDerm / DermLIP) ──► classifier p_clf ─┐
+                                    │                              ├─► max(p_clf, p_evi) ≥ threshold of the tone group ─► REFER / no alarm
+                                    └─► 15 most similar confirmed  ┘        (+ acral site ⇒ always refer)
+                                        cases (≥5 of the same tone) ─► p_evi
+                                                                     │
+               alerts: out of distribution · classifier–evidence conflict · unknown tone
+                                                                     │
+        Qwen3-VL 8B (local, Ollama): lesion description + report  ──► claim-by-claim verification against the trace
 ```
 
-## Instalación (Windows, cmd)
+The language model **never** makes the decision.
+
+## Data
+
+No images, features or labels are included; each dataset has its own licence. Download them from the original sources:
+
+| Dataset | Role in the article | Source |
+|---|---|---|
+| MILK10K | development (training, thresholds, rule selection) | ISIC Archive |
+| DDI | external development set | Stanford AIMI |
+| FITZPATRICK17K (neoplasms) | external development set | Groh et al. |
+| **MRA-MIDAS** | **final test, run once with the frozen system** | Stanford AIMI / Redivis (data use agreement required) |
+| DDI-2 | secondary test | Stanford AIMI |
+| PAD-UFES-20 | secondary test | Mendeley Data |
+
+`splits/` contains only the fixed lesion-level split of MILK10K (70/15/15, seed 42). The internal MILK10K test split was not used in any reported experiment.
+
+## Installation (Windows, cmd; tested with Python 3.11 and an NVIDIA RTX 5090)
 
 ```
-cd C:\proyecto_agentes
 python -m venv .venv
 .venv\Scripts\activate
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
 pip install -r requirements.txt
-pip freeze > requirements_exactos.txt
 ```
 
-`requirements_exactos.txt` guarda las versiones exactas con las que se obtuvieron los resultados. Inclúyelo en el repositorio y en el material suplementario de los artículos.
+PanDerm/DermLIP features need the authors' version of `open_clip` (repository **Derm1M**; pass its `src` folder with `--openclip-src`) and access to `hf-hub:redlessone/DermLIP_PanDerm-base-w-PubMed-256` on Hugging Face (`hf auth login`). If `pkg_resources` is missing, install `setuptools==69.5.1`.
 
-## Cómo reproducir
+The report layer needs [Ollama](https://ollama.com) with `ollama pull qwen3-vl:8b-instruct`.
 
-1. **Si ya tienes las features** (`feats_dinov2.npz`, `feats_ddi_dinov2.npz`, `feats_ddi2_dinov2.npz`, `feats_pad_dinov2.npz`, `feats_fitz_dinov2.npz` en `features\`):
-   ```
-   reproducir_resultados.bat
-   ```
-2. **Desde las imágenes:** edita `rutas.bat` y luego:
-   ```
-   extraer_features.bat
-   reproducir_resultados.bat
-   ```
+## Reproducing the article
 
-Al repetir una corrida, las cifras pueden variar en el tercer decimal según la versión de las librerías y el hardware.
+All commands are run from the repository root. Paths to images are examples.
 
-> **Prueba interna de MILK10k:** ningún paso usa `test.csv`. Se evalúa **una sola vez**, al final del proyecto, con `baseline_fase1.py train --eval-test`.
+### 1. Features
+```
+python codigo\baseline_fase1.py extract ...                                   # first stage: DINOv2 (see script help)
+python codigo\extraer_fm.py --conjunto milk --ref features\feats_dinov2.npz --imagenes MILK10K --openclip-src Derm1M\src --out features\feats_milk_dermlip.npz
+python codigo\extraer_fm.py --conjunto ddi  --ref features\feats_ddi_dinov2.npz  --imagenes "DDI dataset" --openclip-src Derm1M\src --out features\feats_ddi_dermlip.npz
+python codigo\extraer_fm.py --conjunto fitz --ref features\feats_fitz_dinov2.npz --imagenes FITZPATRICK17K --openclip-src Derm1M\src --out features\feats_fitz_dermlip.npz
+python codigo\extraer_fm.py --conjunto ddi2 --ref features\feats_ddi2_dinov2.npz --imagenes "DDI2 dataset" --openclip-src Derm1M\src --out features\feats_ddi2_dermlip.npz
+python codigo\extraer_fm.py --conjunto pad  --ref features\feats_pad_dinov2.npz  --imagenes "PAD-UFES-20" --openclip-src Derm1M\src --out features\feats_pad_dermlip.npz
+```
+
+### 2. First stage (DINOv2): Sections 4.1–4.5 of the article
+```
+reproducir_resultados.bat
+```
+
+### 3. Freeze the final system (PanDerm + maximum rule, 99% per-tone thresholds)
+```
+python codigo\baselines.py dermlip --conjunto ddi --npz features\feats_ddi_dermlip.npz --milk features\feats_milk_dermlip.npz --openclip-src Derm1M\src
+python codigo\bsa_agente.py preparar --milk features\feats_milk_dermlip.npz --C 0.03 --sens 0.99 --paquete modelos\bsa_dermlip_r.joblib
+```
+The combination rule is chosen on out-of-fold MILK10K predictions (worst-tone specificity) and printed.
+
+### 4. Development sets and reports
+```
+python codigo\bsa_agente.py evaluar --conjunto ddi  --npz features\feats_ddi_dermlip.npz  --paquete modelos\bsa_dermlip_r.joblib
+python codigo\bsa_agente.py evaluar --conjunto fitz --npz features\feats_fitz_dermlip.npz --paquete modelos\bsa_dermlip_r.joblib
+python codigo\bsa_agente.py evaluar --conjunto ddi  --npz features\feats_ddi_dermlip.npz  --paquete modelos\bsa_dermlip_r.joblib --imagenes "DDI dataset" --llm 60
+python codigo\bsa_agente.py reverificar --conjunto ddi --npz features\feats_ddi_dermlip.npz --paquete modelos\bsa_dermlip_r.joblib --reportes salidas\eval_ddi_bsa_dermlip_r\fidelidad_reportes.csv
+```
+
+### 5. Final test on MRA-MIDAS (run once)
+```
+python codigo\descargar_midas.py --dataset https://stanford.redivis.com/datasets/dpx2-44ejgtftb --out MIDAS
+python codigo\evaluar_midas.py extraer --csv MIDAS\release_midas.csv --imagenes MIDAS\imagenes --openclip-src Derm1M\src --out features\feats_midas_dermlip.npz
+python codigo\evaluar_midas.py evaluar --npz features\feats_midas_dermlip.npz --paquete modelos\bsa_dermlip_r.joblib --zeroshot modelos\texto_dermlip.npz
+```
+The pre-specified analysis plan (image type, labels, tone mapping, metrics) is written at the top of `evaluar_midas.py`. Secondary analyses: `--distancia 1ft`, `--sin-ak`.
+
+### 6. Secondary tests
+```
+python codigo\evaluar_secundarios.py --conjunto ddi2 --npz features\feats_ddi2_dermlip.npz --paquete modelos\bsa_dermlip_r.joblib --zeroshot modelos\texto_dermlip.npz
+python codigo\evaluar_secundarios.py --conjunto pad  --npz features\feats_pad_dermlip.npz  --paquete modelos\bsa_dermlip_r.joblib --zeroshot modelos\texto_dermlip.npz
+```
+
+### 7. Baselines (vision–language models alone)
+```
+python codigo\baselines.py vlm --conjunto ddi --npz features\feats_ddi_dermlip.npz --imagenes "DDI dataset" --proveedor ollama --modelo qwen3-vl:8b-instruct
+python codigo\baselines.py vlm --conjunto ddi --npz features\feats_ddi_dermlip.npz --imagenes "DDI dataset" --proveedor openai --modelo gpt-4o --prompt investigacion --max-costo 4
+python codigo\baselines.py vlm --conjunto ddi --npz features\feats_ddi_dermlip.npz --imagenes "DDI dataset" --proveedor openai --modelo gpt-4o --max-costo 3
+```
+GPT-4o needs `OPENAI_API_KEY` (never commit it). Full DDI cost about 1.5 USD per run. Responses are cached in `respuestas.jsonl`, and refusals are recorded and reported by skin type.
+
+### 8. Ablation
+```
+python codigo\ablacion.py --paquete modelos\bsa_dermlip_r.joblib --milk features\feats_milk_dermlip.npz --ddi features\feats_ddi_dermlip.npz --fitz features\feats_fitz_dermlip.npz --midas features\feats_midas_dermlip.npz
+```
 
 ## Scripts
 
-| Paso | Script | Qué hace |
-|---|---|---|
-| — | `make_split.py` | Partición por lesión, estratificada por diagnóstico y grupo de tono |
-| — | `baseline_fase1.py extract` | Extrae características con un modelo congelado (DINOv2, EfficientNet o MONET) |
-| 1 | `baseline_fase1.py train` | Regresión logística; elige C por log-loss; métricas por tono con IC por bootstrap |
-| 2 | `recalibracion_tono.py` | Umbrales por tono fijados con predicciones fuera de pliegue |
-| 3 | `fusion_metadatos.py` | Añade edad, sexo y sitio anatómico |
-| 4 | `agente_evidencia.py` | kNN con casos del mismo tono; `caso --lesion ID` muestra un caso concreto |
-| 5 | `verificador.py` | Reglas de abstención; curva riesgo–cobertura |
-| 6 | `desacuerdo_modalidad.py` | Desacuerdo clínica/dermatoscopia como señal de abstención |
-| 7 | `validacion_ddi.py` | Validación externa en DDI (fototipos 1–6) |
-| 8 | `memoria_ddi.py` | Memoria adaptativa con casos DDI (validación cruzada) |
-| 9 | `validacion_ddi2.py` | DDI-2 (población asiática), bootstrap por paciente |
-| 10 | `validacion_pad.py` | PAD-UFES-20 (Brasil, fotos de celular), memoria agrupada por paciente |
-| 11 | `validacion_fitz.py` | Fitzpatrick17k, neoplasias; agrupa casi-duplicados |
+| Script | Purpose |
+|---|---|
+| `make_split.py` | Lesion-level split of MILK10K |
+| `baseline_fase1.py`, `recalibracion_tono.py`, `fusion_metadatos.py`, `agente_evidencia.py`, `verificador.py`, `desacuerdo_modalidad.py` | First-stage components on MILK10K (DINOv2) |
+| `validacion_ddi.py`, `memoria_ddi.py`, `validacion_ddi2.py`, `validacion_pad.py`, `validacion_fitz.py` | First-stage external validation and adaptive memory; `validacion_ddi.py` holds shared pieces (model, case index, thresholds) |
+| `extraer_fm.py` | PanDerm/DermLIP features in the same order as the DINOv2 files |
+| `bsa_agente.py` | The agent: `preparar` (freeze), `caso` (one image with report), `evaluar`, `reverificar` (claim-level verification) |
+| `baselines.py` | DermLIP zero-shot, VLM-alone baselines (Ollama / OpenAI) and comparisons |
+| `descargar_midas.py`, `evaluar_midas.py` | Final test on MRA-MIDAS |
+| `evaluar_secundarios.py` | Secondary tests on DDI-2 and PAD-UFES-20 |
+| `ablacion.py` | Removes one component at a time, re-fitting thresholds on MILK10K |
+| `probar_vlm.py` | Smoke test of the local vision–language model |
 
-`validacion_ddi.py` contiene las piezas que comparten los pasos 8 a 11: modelo, índice de casos y umbrales. Por eso todos los scripts deben estar en la misma carpeta.
+All scripts must stay in the same folder (`codigo/`), because they import shared pieces from each other. Repeated runs may differ in the third decimal depending on library versions and hardware.
 
-## Resultados principales de la fase 1
+## Citation
 
-- **MILK10k (validación interna):**
-  - DINOv2 congelado más regresión logística obtiene un AUROC de 0.869.
-  - El agente de Evidencia lo sube a 0.889 y reduce las malignas no detectadas de 26 a 19.
-  - Los umbrales por tono cierran la brecha de sensibilidad, a costa de especificidad.
-- **DDI:** en piel V–VI el desempeño cae casi al azar (AUROC 0.48).
-- **Fitzpatrick17k:** la caída no se repite; en V–VI comparables el AUROC es 0.749, frente a 0.718 en I–II.
-- **Comparación por diagnóstico:** la falla de DDI se concentra en el melanoma acral o in situ y en la queratosis seborreica pigmentada en piel oscura. Son presentaciones casi ausentes en MILK10k.
-- **PAD-UFES-20:** con el umbral de MILK10k la sensibilidad se mantiene en 92 %, y una memoria con casos locales agrupada por paciente mejora la evidencia en +0.078.
-- **Fitzpatrick17k, memoria:** no es interpretable, porque hay demasiadas casi-duplicadas y fotos de una misma página web.
+If you use this code, please cite the article (reference will be added upon publication).
 
-El detalle está en la propuesta y en las hojas de cálculo de cada validación.
+## Licence
 
-## Datos
-
-No se redistribuyen imágenes. Cada conjunto se descarga de su fuente original y está sujeto a su propia licencia:
-
-- MILK10k
-- DDI
-- DDI-2
-- PAD-UFES-20
-- Fitzpatrick17k
-
-Para MILK10k, las tablas `train.csv`, `val.csv` y `test.csv` contienen solo identificadores y etiquetas.
-
-## Limitaciones
-
-- Ningún conjunto externo tiene muchos cánceres en piel V–VI. DDI tiene 16 en las categorías comparables.
-- Fitzpatrick17k no tiene identificador de paciente y proviene de atlas en línea.
-- Las probabilidades no están calibradas para uso clínico.
+To be defined upon publication. The datasets and the pretrained models keep their own licences.
