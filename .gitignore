@@ -1,0 +1,17 @@
+# datos e imágenes: no se suben (licencias de cada conjunto)
+datos/
+*.jpg
+*.jpeg
+*.png
+*.zip
+
+# características y resultados pesados
+features/*.npz
+resultados/_corridas_anteriores/
+
+# otros
+__pycache__/
+*.pyc
+_scripts_anteriores/
+movimientos_organizar.csv
+.venv/

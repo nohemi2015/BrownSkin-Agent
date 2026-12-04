@@ -1,0 +1,9 @@
+torch>=2.2
+torchvision
+timm>=1.0
+transformers>=4.40
+scikit-learn>=1.4
+pandas>=2.0
+numpy
+pillow
+openpyxl
