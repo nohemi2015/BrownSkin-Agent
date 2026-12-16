@@ -1,9 +1,17 @@
+# PyTorch with CUDA: install first, see README (pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130)
 torch>=2.2
 torchvision
 timm>=1.0
 transformers>=4.40
+huggingface_hub
 scikit-learn>=1.4
 pandas>=2.0
 numpy
 pillow
 openpyxl
+joblib
+setuptools==69.5.1
+ollama
+openai
+redivis
+matplotlib

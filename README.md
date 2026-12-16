@@ -112,6 +112,14 @@ GPT-4o needs `OPENAI_API_KEY` (never commit it). Full DDI cost about 1.5 USD per
 python codigo\ablacion.py --paquete modelos\bsa_dermlip_r.joblib --milk features\feats_milk_dermlip.npz --ddi features\feats_ddi_dermlip.npz --fitz features\feats_fitz_dermlip.npz --midas features\feats_midas_dermlip.npz
 ```
 
+### 9. Revision analyses: data audit, matched operating points, histopathology-only memory
+```
+python codigo\auditoria_datos.py --csv splits\milk10k_split_por_lesion.csv --milk features\feats_milk_dermlip.npz --paquete modelos\bsa_dermlip_r.joblib --externo ddi=features\feats_ddi_dermlip.npz fitz=features\feats_fitz_dermlip.npz midas=features\feats_midas_dermlip.npz ddi2=features\feats_ddi2_dermlip.npz pad=features\feats_pad_dermlip.npz
+python codigo\puntos_operacion.py --paquete modelos\bsa_dermlip_r.joblib --milk features\feats_milk_dermlip.npz --zeroshot modelos\texto_dermlip.npz --ddi features\feats_ddi_dermlip.npz --fitz features\feats_fitz_dermlip.npz --midas features\feats_midas_dermlip.npz --ddi2 features\feats_ddi2_dermlip.npz --pad features\feats_pad_dermlip.npz --gpt4o directo=salidas\base_ddi_gpt-4o\puntajes.csv investigacion=salidas\base_ddi_gpt-4o_investigacion\puntajes.csv
+python codigo\memoria_histopatologia.py --csv splits\milk10k_split_por_lesion.csv --paquete modelos\bsa_dermlip_r.joblib --milk features\feats_milk_dermlip.npz --ddi features\feats_ddi_dermlip.npz --fitz features\feats_fitz_dermlip.npz --midas features\feats_midas_dermlip.npz --ddi2 features\feats_ddi2_dermlip.npz --pad features\feats_pad_dermlip.npz
+```
+The lesion-level MILK10K split manifest produced by the audit (ISIC identifiers, partition, out-of-fold fold, tone, diagnosis, memory membership) is in `manifiestos/manifiesto_milk10k.csv`.
+
 ## Scripts
 
 | Script | Purpose |
@@ -126,6 +134,9 @@ python codigo\ablacion.py --paquete modelos\bsa_dermlip_r.joblib --milk features
 | `evaluar_secundarios.py` | Secondary tests on DDI-2 and PAD-UFES-20 |
 | `ablacion.py` | Removes one component at a time, re-fitting thresholds on MILK10K |
 | `probar_vlm.py` | Smoke test of the local vision–language model |
+| `auditoria_datos.py` | Data-leakage audit: partition and fold counts, diagnostic confirmation, near-duplicates, MRA-MIDAS composition, split manifest |
+| `puntos_operacion.py` | Systems at their own thresholds and at matched sensitivity / referral rate, refer-all policy, sensitivity–referral curves, GPT-4o refusal policies |
+| `memoria_histopatologia.py` | Sensitivity analysis with the case memory restricted to histopathology-confirmed cases |
 
 All scripts must stay in the same folder (`codigo/`), because they import shared pieces from each other. Repeated runs may differ in the third decimal depending on library versions and hardware.
 
@@ -135,4 +146,4 @@ If you use this code, please cite the article (reference will be added upon publ
 
 ## Licence
 
-To be defined upon publication. The datasets and the pretrained models keep their own licences.
+Code: MIT License (see `LICENSE`). The datasets and the pretrained models keep their own licences and are not redistributed here.
